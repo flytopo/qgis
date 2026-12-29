@@ -31,6 +31,12 @@ class Core(unittest.TestCase):
         self.assertTrue(u.startswith("https://x/desktop-login?"))
         self.assertIn("app=qgis", u)
 
+    def test_login_page(self):
+        ok, bad = core.login_page(True), core.login_page(False)
+        self.assertIn("Tudo certo!", ok)
+        self.assertIn("Link inválido", bad)
+        self.assertIn("replaceState", ok)
+
     def test_callback(self):
         self.assertEqual(core.read_callback("/callback?code=abc&state=xyz", "xyz"), "abc")
         self.assertIsNone(core.read_callback("/callback?code=abc&state=outro", "xyz"))

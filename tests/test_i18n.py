@@ -14,8 +14,8 @@ from flytopo import core, i18n  # noqa: E402
 
 FILES = ("api.py", "core.py", "plugin.py", "store.py", "ui.py", "__init__.py")
 FIELD = re.compile(r"\{(\w+)\}")
-# Textos que não mudam de idioma (nome do programa, cabeçalhos, comparações com a resposta do servidor).
-TECHNICAL = {"FlyTopo", "FlyTopoDock", "Content-Type", "Accept", "Authorization", "Bearer ", "Prefer", "Studio", "Teams",
+# Textos que não mudam de idioma (nome do programa, também em duas cores, cabeçalhos, comparações com a resposta do servidor).
+TECHNICAL = {"FlyTopo", "Fly Topo", "FlyTopoDock", "Content-Type", "Accept", "Authorization", "Bearer ", "Prefer", "Studio", "Teams",
              "row-level security", "Basic", "Polygon"}
 CSS = re.compile(r"\dpx|#ft")  # folha de estilo do painel (ui.py)
 

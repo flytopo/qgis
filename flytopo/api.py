@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import quote
 
 from .config import SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL
-from .core import login_url, mission_row, new_pkce, read_callback, updated_mission
+from .core import login_page, login_url, mission_row, new_pkce, read_callback, updated_mission
 from .i18n import t
 
 
@@ -103,8 +103,7 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         self.send_response(200 if code else 400)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        msg = t("Pronto! Volte ao QGIS: esta aba pode ser fechada.") if code else t("Pedido inválido.")
-        self.wfile.write(f"<!doctype html><meta charset=utf-8><title>FlyTopo</title><p style='font:16px sans-serif'>{msg}</p>".encode("utf-8"))
+        self.wfile.write(login_page(bool(code)).encode("utf-8"))
         if code:
             self.server.code = code
 

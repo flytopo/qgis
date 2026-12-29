@@ -26,10 +26,15 @@ TEXTS = {
     "Starter (grátis)": ("Starter (free)", "Starter (gratis)"),
     "Pessoal": ("Personal", "Personal"),
     "Teste PRO": ("PRO Trial", "Prueba PRO"),
-    "Pronto! Volte ao QGIS: esta aba pode ser fechada.": (
-        "All set! Go back to QGIS: you can close this tab.",
-        "¡Listo! Vuelve a QGIS: puedes cerrar esta pestaña."),
-    "Pedido inválido.": ("Invalid request.", "Solicitud no válida."),
+    "Tudo certo!": ("All set!", "¡Todo listo!"),
+    "Pode voltar ao QGIS. Esta aba pode ser fechada.": (
+        "You can go back to QGIS. This tab can be closed.",
+        "Puedes volver a QGIS. Esta pestaña se puede cerrar."),
+    "Link inválido": ("Invalid link", "Enlace no válido"),
+    "Volte ao QGIS e clique em “Entrar pelo navegador” de novo.": (
+        "Go back to QGIS and click “Sign in with browser” again.",
+        "Vuelve a QGIS y haz clic en “Iniciar sesión con el navegador” otra vez."),
+    "{marca} para QGIS": ("{marca} for QGIS", "{marca} para QGIS"),
     "O login não foi concluído no navegador.": (
         "Sign-in was not completed in the browser.",
         "El inicio de sesión no se completó en el navegador."),

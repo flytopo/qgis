@@ -43,6 +43,25 @@ def login_url(port: int, state: str, challenge: str, site: str = SITE_URL) -> st
     return f"{site}/desktop-login?{q}"
 
 
+def login_page(ok: bool) -> str:
+    """O que o navegador mostra ao voltar do login, no visual da página do FlyTopo Studio."""
+    if ok:
+        color, title, text = "#29d18b", t("Tudo certo!"), t("Pode voltar ao QGIS. Esta aba pode ser fechada.")
+        icon = '<path d="M14 24.5l6.5 6.5L34 17.5" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>'
+    else:
+        color, title, text = "#f5a524", t("Link inválido"), t("Volte ao QGIS e clique em “Entrar pelo navegador” de novo.")
+        icon = '<path d="M24 13v14" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/><circle cx="24" cy="34.5" r="2.8" fill="#fff"/>'
+    brand = t("{marca} para QGIS", marca='<span style="color:#54acfd">Fly</span>Topo')
+    # O código do login já foi lido: sai da barra de endereço e do histórico.
+    return f"""<!doctype html><html lang="{lang()}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{title}</title>
+<body style="font-family:system-ui,sans-serif;background:#0b1220;color:#e8eefc;display:grid;place-items:center;height:100vh;margin:0">
+<div style="text-align:center;max-width:420px;padding:0 16px">
+<svg viewBox="0 0 48 48" width="64" height="64" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="{color}"/>{icon}</svg>
+<div style="margin-top:14px;font:800 15px/1 system-ui,sans-serif;letter-spacing:-0.01em;color:#6fd79a">{brand}</div>
+<h1 style="font-size:24px;margin:18px 0 8px">{title}</h1><p style="color:#9fb0cc;margin:0">{text}</p></div>
+<script>history.replaceState(null, "", "/")</script></body></html>"""
+
+
 def read_callback(path: str, expected_state: str):
     """Código devolvido pelo site em /callback?code=..&state=..; None se não for o nosso."""
     u = urlparse(path)
