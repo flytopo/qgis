@@ -24,6 +24,7 @@ TEXTS = {
         "Termina de iniciar sesión en el navegador que se abrió. Después vuelve aquí."),
     "Conta FlyTopo": ("FlyTopo account", "Cuenta de FlyTopo"),
     "Starter (grátis)": ("Starter (free)", "Starter (gratis)"),
+    "Pessoal": ("Personal", "Personal"),
     "Teste PRO": ("PRO Trial", "Prueba PRO"),
     "Pronto! Volte ao QGIS: esta aba pode ser fechada.": (
         "All set! Go back to QGIS: you can close this tab.",
@@ -37,9 +38,6 @@ TEXTS = {
     "Sem conexão com o FlyTopo. Confira a internet e tente de novo.": (
         "Could not connect to FlyTopo. Check your internet connection and try again.",
         "Sin conexión con FlyTopo. Revisa la conexión a internet e inténtalo de nuevo."),
-    "Esta ação é do plano PRO. Assine em flytopo.com para salvar missões e pastas.": (
-        "This action requires the PRO plan. Subscribe at flytopo.com to save missions and folders.",
-        "Esta acción es del plan PRO. Suscríbete en flytopo.com para guardar misiones y carpetas."),
     "Erro {codigo} do FlyTopo.": ("FlyTopo error {codigo}.", "Error {codigo} de FlyTopo."),
     # Enviar área
     "Plano {plano}": ("{plano} plan", "Plan {plano}"),
@@ -82,20 +80,19 @@ TEXTS = {
     "a linha tem {n} vértices; o limite é {limite}. Simplifique a geometria.": (
         "the line has {n} vertices; the limit is {limite}. Simplify the geometry.",
         "la línea tiene {n} vértices; el límite es {limite}. Simplifica la geometría."),
-    "a área tem {n} furos; o limite é {limite}": (
+    "a área tem {n} recortes internos; o limite é {limite}": (
         "the area has {n} holes; the limit is {limite}",
         "el área tiene {n} huecos; el límite es {limite}"),
     "O desenho tem vértices demais para abrir no navegador. Simplifique a geometria ou use Salvar como missão.": (
         "The drawing has too many vertices to open in the browser. Simplify the geometry or use Save as mission.",
         "El dibujo tiene demasiados vértices para abrirlo en el navegador. Simplifica la geometría o usa Guardar como misión."),
-    "Corredor é do plano PRO.": ("Corridor missions require the PRO plan.", "El corredor es del plan PRO."),
-    "Levar os furos como áreas de restrição": (
+    "Levar os recortes internos como áreas de restrição": (
         "Send the holes as keep-out areas",
         "Llevar los huecos como áreas de restricción"),
-    "A rota desvia do furo com 10 m de margem, que você muda no Planner.": (
-        "The route goes around the hole with a 10 m margin, which you can change in the Planner.",
-        "La ruta rodea el hueco con 10 m de margen, que puedes cambiar en el Planner."),
-    "Furo {n}": ("Hole {n}", "Hueco {n}"),
+    "Recorte interno é uma parte tirada de dentro da área, como um açude ou uma mata. A rota desvia dele com 10 m de margem, que você muda no Planner.": (
+        "A hole is a part cut out of the inside of the area, such as a pond or a patch of woods. The route goes around it with a 10 m margin, which you can change in the Planner.",
+        "Un hueco es una parte recortada de dentro del área, como una laguna o un monte. La ruta lo rodea con 10 m de margen, que puedes cambiar en el Planner."),
+    "Recorte {n}": ("Hole {n}", "Hueco {n}"),
     "Nome da missão": ("Mission name", "Nombre de la misión"),
     "Coluna com o nome": ("Name column", "Columna con el nombre"),
     "Abre o Planner no navegador com o desenho selecionado.": (
@@ -113,11 +110,6 @@ TEXTS = {
     "Camada": ("Layer", "Capa"),
     "Pasta": ("Folder", "Carpeta"),
     "Abrir no Planner": ("Open in the Planner", "Abrir en el Planner"),
-    "Salvar missões e pastas é do plano PRO.": (
-        "Saving missions and folders requires the PRO plan.", "Guardar misiones y carpetas es del plan PRO."),
-    "Acima de {limite} ha só no PRO: no plano grátis o Planner não aceita esta área.": (
-        "Areas over {limite} ha require PRO: on the free plan, the Planner does not accept this area.",
-        "Más de {limite} ha solo en el PRO: en el plan gratis, el Planner no acepta esta área."),
     "coordenada fora do mundo: a camada está em WGS 84?": (
         "coordinate outside the world: is the layer in WGS 84?",
         "coordenada fuera del mundo: ¿la capa está en WGS 84?"),
@@ -127,6 +119,74 @@ TEXTS = {
         "the area has {n} vertices; the limit is {limite}. Simplify the geometry.",
         "el área tiene {n} vértices; el límite es {limite}. Simplifica la geometría."),
     "Não foi possível salvar a missão.": ("Could not save the mission.", "No se pudo guardar la misión."),
+    # Planos e atualização das missões (1.0.1)
+    "O plugin não funciona no seu plano": (
+        "The plugin does not work on your plan",
+        "El plugin no funciona en tu plan"),
+    "Sua conta está no plano {plano}. Levar áreas do QGIS ao Planner, salvar e atualizar missões por aqui faz parte dos planos PRO e Studio.": (
+        "Your account is on the {plano} plan. Sending areas from QGIS to the Planner and saving and updating missions from here are part of the PRO and Studio plans.",
+        "Tu cuenta está en el plan {plano}. Llevar áreas de QGIS al Planner y guardar y actualizar misiones desde aquí forma parte de los planes PRO y Studio."),
+    "Sem o plugin, você pode desenhar a área direto no Planner, pelo site.": (
+        "Without the plugin, you can draw the area directly in the Planner, on the website.",
+        "Sin el plugin, puedes dibujar el área directamente en el Planner, en el sitio."),
+    "O plugin é dos planos PRO e Studio. Veja os planos em flytopo.com.": (
+        "The plugin is for the PRO and Studio plans. See the plans at flytopo.com.",
+        "El plugin es de los planes PRO y Studio. Mira los planes en flytopo.com."),
+    "Já assinei: conferir de novo": (
+        "I already subscribed: check again",
+        "Ya me suscribí: comprobar de nuevo"),
+    "Nenhuma feição pronta para enviar.": (
+        "No features ready to send.",
+        "Ninguna entidad lista para enviar."),
+    "Ver os planos": (
+        "See the plans",
+        "Ver los planes"),
+    "Recarregar lista": (
+        "Reload list",
+        "Recargar lista"),
+    "a missão ficaria com {n} áreas de restrição; o limite é {limite}": (
+        "the mission would have {n} keep-out areas; the limit is {limite}",
+        "la misión quedaría con {n} áreas de restricción; el límite es {limite}"),
+    "1 desenho mudou no QGIS depois do envio.": (
+        "1 drawing changed in QGIS after it was sent.",
+        "1 dibujo cambió en QGIS después del envío."),
+    "{n} desenhos mudaram no QGIS depois do envio.": (
+        "{n} drawings changed in QGIS after they were sent.",
+        "{n} dibujos cambiaron en QGIS después del envío."),
+    "Não dá para atualizar: {n}. O desenho está com problema ou mudou demais. Confira a geometria ou salve como missão nova.": (
+        "Cannot be updated: {n}. The drawing has a problem or changed too much. Check the geometry or save it as a new mission.",
+        "No se puede actualizar: {n}. El dibujo tiene un problema o cambió demasiado. Revisa la geometría o guárdalo como misión nueva."),
+    "Salve a edição da camada no QGIS para conferir se algo mudou: {nomes}.": (
+        "Save the layer edits in QGIS to check whether anything changed: {nomes}.",
+        "Guarda la edición de la capa en QGIS para comprobar si algo cambió: {nomes}."),
+    "Atualizar 1 missão": (
+        "Update 1 mission",
+        "Actualizar 1 misión"),
+    "Atualizar {n} missões": (
+        "Update {n} missions",
+        "Actualizar {n} misiones"),
+    "Atualizar com o desenho do QGIS: {nomes}.": (
+        "Update with the drawing from QGIS: {nomes}.",
+        "Actualizar con el dibujo de QGIS: {nomes}."),
+    "O desenho muda. O drone, a altura e a decolagem continuam. A rota é calculada de novo: abra cada missão no Planner, confira, salve e envie de novo ao drone antes de voar.": (
+        "The drawing changes. The drone, the height and the takeoff point stay the same. The route is calculated again: open each mission in the Planner, check it, save it and send it to the drone again before flying.",
+        "El dibujo cambia. El dron, la altura y el despegue siguen igual. La ruta se calcula de nuevo: abre cada misión en el Planner, revísala, guárdala y envíala de nuevo al dron antes de volar."),
+    "O desenho destas também foi mudado no Planner, e essa mudança será perdida: {nomes}.": (
+        "The drawing of these was also changed in the Planner, and that change will be lost: {nomes}.",
+        "El dibujo de estas también se cambió en el Planner, y ese cambio se perderá: {nomes}."),
+    "de {antes} para {depois}": ("from {antes} to {depois}", "de {antes} a {depois}"),
+    "Os recortes destas não vão, porque a opção estava desmarcada no envio, e a rota passa por cima deles: {nomes}.": (
+        "The holes of these are not sent, because the option was cleared when they were saved, and the route flies over them: {nomes}.",
+        "Los huecos de estas no van, porque la opción estaba desmarcada en el envío, y la ruta pasa por encima de ellos: {nomes}."),
+    "Atualizando…": (
+        "Updating…",
+        "Actualizando…"),
+    "Missões atualizadas: {n}. Abra cada uma no Planner, confira a rota, salve e envie de novo ao drone antes de voar.": (
+        "Missions updated: {n}. Open each one in the Planner, check the route, save it and send it to the drone again before flying.",
+        "Misiones actualizadas: {n}. Abre cada una en el Planner, revisa la ruta, guárdala y envíala de nuevo al dron antes de volar."),
+    "Mudaram no FlyTopo agora há pouco e ficaram como estavam: {n}. Confira a lista e tente de novo.": (
+        "Just changed in FlyTopo and were left as they were: {n}. Check the list and try again.",
+        "Cambiaron en FlyTopo hace un momento y quedaron como estaban: {n}. Revisa la lista e inténtalo de nuevo."),
     # Missões
     "Missões": ("Missions", "Misiones"),
     "Buscar missão": ("Search missions", "Buscar misión"),
@@ -139,7 +199,6 @@ TEXTS = {
         "Missions: {n}. Open and save each one in the Planner to see time and batteries.",
         "Misiones: {n}. Abre cada una en el Planner y guárdala para ver tiempo y baterías."),
     "Mostrar no mapa": ("Show on map", "Mostrar en el mapa"),
-    "Atualizar": ("Refresh", "Actualizar"),
     "Carregando…": ("Loading…", "Cargando…"),
     "Nenhuma missão salva": ("No saved missions", "Ninguna misión guardada"),
     "Nenhuma missão nesta pasta": ("No missions in this folder", "Ninguna misión en esta carpeta"),

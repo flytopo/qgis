@@ -11,5 +11,3 @@ SUPABASE_URL = "https://yajyiyaspasyyziemmwr.supabase.co"
 # Public client key, not a secret: it is served to every visitor of flytopo.com and grants nothing without a login.
 SUPABASE_PUBLISHABLE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlhanlpeWFzcGFzeXl6aWVtbXdyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYxMTU2MDUsImV4cCI6MjA5MTY5MTYwNX0.Yrpgb-1PumNeBHaAzgnEcq1oAtcjCw_TR1827nMkTgk"  # pragma: allowlist secret
 
-# Área máxima do plano grátis (ha), a mesma de MAX_AREA_STARTER_HA no site. Vale só se a conta não disser a dela.
-STARTER_MAX_HA = 2.0

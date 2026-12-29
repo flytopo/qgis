@@ -11,9 +11,10 @@ import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import quote
 
 from .config import SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL
-from .core import login_url, mission_row, new_pkce, read_callback
+from .core import login_url, mission_row, new_pkce, read_callback, updated_mission
 from .i18n import t
 
 
@@ -33,7 +34,7 @@ def _http(method, url, body=None, token=None, extra=None, timeout=30):
     QgsBlockingNetworkRequest pode ser chamado fora da linha da tela."""
     # Aqui dentro para os testes de tests/ rodarem sem o QGIS.
     from qgis.core import QgsBlockingNetworkRequest, QgsNetworkAccessManager
-    from qgis.PyQt.QtCore import QByteArray, QUrl
+    from qgis.PyQt.QtCore import QByteArray, QEventLoop, QUrl
     from qgis.PyQt.QtNetwork import QNetworkReply, QNetworkRequest
 
     headers = {"apikey": SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json", "Accept": "application/json"}
@@ -46,6 +47,16 @@ def _http(method, url, body=None, token=None, extra=None, timeout=30):
         req.setRawHeader(name.encode("ascii"), value.encode("utf-8"))
     if hasattr(req, "setTransferTimeout"):  # Qt 5.15 em diante; antes vale o prazo do QGIS
         req.setTransferTimeout(timeout * 1000)
+    if method == "PATCH":  # o pedido pronto do QGIS não tem PATCH: vai pela mesma rede, esperando a resposta aqui
+        reply = QgsNetworkAccessManager.instance().sendCustomRequest(req, b"PATCH", QByteArray(json.dumps(body).encode("utf-8")))
+        loop = QEventLoop()
+        reply.finished.connect(loop.quit)
+        if not reply.isFinished():
+            loop.exec()
+        out = _result(reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute), bytes(reply.readAll()) if reply.isOpen() else b"",
+                      reply.error() != QNetworkReply.NetworkError.NoError)
+        reply.deleteLater()
+        return out
     net = QgsBlockingNetworkRequest()
     if method == "POST":
         net.post(req, QByteArray(json.dumps(body).encode("utf-8")), True)
@@ -56,12 +67,15 @@ def _http(method, url, body=None, token=None, extra=None, timeout=30):
         if cache:
             cache.remove(req.url())
     reply = net.reply()
-    status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
-    raw = bytes(reply.content())
+    return _result(reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute), bytes(reply.content()),
+                   reply.error() != QNetworkReply.NetworkError.NoError)
+
+
+def _result(status, raw, failed):
     if not status:
         raise FlyTopoOffline(t("Sem conexão com o FlyTopo. Confira a internet e tente de novo."))
     if 200 <= status < 300:
-        if reply.error() != QNetworkReply.NetworkError.NoError:  # a resposta parou no meio
+        if failed:  # a resposta parou no meio
             raise FlyTopoOffline(t("Sem conexão com o FlyTopo. Confira a internet e tente de novo."))
         return json.loads(raw) if raw else None
     try:
@@ -77,7 +91,7 @@ def _message(status, detail):
     if status == 401:
         return t("A sessão terminou. Entre de novo.")
     if "is_pro_user" in text or "row-level security" in text or status == 403:
-        return t("Esta ação é do plano PRO. Assine em flytopo.com para salvar missões e pastas.")
+        return t("O plugin é dos planos PRO e Studio. Veja os planos em flytopo.com.")
     return text or t("Erro {codigo} do FlyTopo.", codigo=status)
 
 
@@ -199,7 +213,7 @@ class Session:
     def missions(self, project_id=None):
         """Só o que o painel mostra (o config inteiro pode ter megabytes), sem as excluídas pelo app."""
         q = ("select=id,name,polygon,project_id,updated_at,summary:config->summary,type:config->>missionType,"
-             "axis:config->shapes->corridor->coords&deleted_at=is.null&order=updated_at.desc,id.asc")
+             "axis:config->shapes->corridor->coords,zones:config->shapes->zones&deleted_at=is.null&order=updated_at.desc,id.asc")
         if project_id == "none":
             q += "&project_id=is.null"
         elif project_id:
@@ -212,7 +226,7 @@ class Session:
                 return out
 
     def save_missions(self, items, project_id=None):
-        """Missões novas, só com o desenho (PRO, como no site). Um pedido só: entram todas ou nenhuma."""
+        """Missões novas, só com o desenho (PRO e Studio). Um pedido só: entram todas ou nenhuma."""
         me = _http("GET", f"{SUPABASE_URL}/auth/v1/user", token=self.require()) or {}
         if not me.get("id"):
             raise FlyTopoError(t("A sessão terminou. Entre de novo."))
@@ -222,3 +236,27 @@ class Session:
         if not out or len(out) != len(rows):
             raise FlyTopoError(t("Não foi possível salvar a missão."))
         return out
+
+    def update_missions(self, changes):
+        """Troca o desenho de missões salvas. changes: [{"id", "updated_at", "item", "holes"}]. Só grava a missão que
+        continua igual à da lista (updated_at): quem salvou no Planner nesse meio-tempo não perde nada.
+        Devolve (ids atualizados, ids que mudaram no FlyTopo, erro que parou no meio ou None)."""
+        done, skipped = [], []
+        try:
+            for i in range(0, len(changes), 20):
+                part = changes[i:i + 20]
+                ids = ",".join(quote(c["id"], safe="") for c in part)
+                rows = _http("GET", f"{SUPABASE_URL}/rest/v1/missions?select=id,config&deleted_at=is.null&id=in.({ids})", token=self.require()) or []
+                configs = {r["id"]: r.get("config") for r in rows}
+                for c in part:
+                    if c["id"] not in configs:
+                        skipped.append(c["id"])
+                        continue
+                    out = _http("PATCH", f"{SUPABASE_URL}/rest/v1/missions?select=id&deleted_at=is.null&id=eq.{quote(c['id'], safe='')}"
+                                f"&updated_at=eq.{quote(c['updated_at'], safe='')}",
+                                updated_mission(configs[c["id"]], c["item"], c["holes"]), token=self.require(),
+                                extra={"Prefer": "return=representation"})
+                    (done if out else skipped).append(c["id"])
+        except (FlyTopoError, ValueError) as e:
+            return done, skipped, e
+        return done, skipped, None

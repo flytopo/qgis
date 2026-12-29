@@ -5,13 +5,15 @@
   login o painel não faz nada.
 - Enviar área: as feições selecionadas de uma camada de polígonos (áreas) ou de linhas
   (corredores). Uma abre no Planner pelo navegador; uma ou várias viram missões salvas,
-  numa pasta (PRO). Os furos vão como áreas de restrição.
+  numa pasta. Os recortes internos vão como áreas de restrição.
 - Missões: a lista das missões salvas, por pasta. Mostrar no mapa cria duas camadas
-  temporárias, áreas e rotas; de novo, ou em Atualizar, as mesmas camadas são refeitas.
+  temporárias, áreas e rotas; de novo, ou em Recarregar lista, as mesmas camadas são refeitas.
+  Mudou um talhão no QGIS? O painel avisa e atualiza as missões que saíram dele.
 
 A internet fica fora da linha da tela (_bg): o QGIS continua respondendo.
 """
 
+import json
 import os
 import pathlib
 import tempfile
@@ -25,6 +27,7 @@ from qgis.core import (
     QgsCsException,
     QgsDistanceArea,
     QgsFeature,
+    QgsFeatureRequest,
     QgsField,
     QgsGeometry,
     QgsMapLayerProxyModel,
@@ -48,6 +51,7 @@ from qgis.PyQt.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -58,20 +62,24 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from .api import FlyTopoError, FlyTopoOffline, Session, login_in_browser
-from .config import SITE_URL, STARTER_MAX_HA
+from .config import SITE_URL
 from .core import (
     MAX_BATCH,
+    account_plan,
     clean_holes,
     clean_line,
     clean_name,
     clean_ring,
+    edited_in_planner,
     fmt_num,
     guess_name_field,
+    link_changed,
     mission_area,
     mission_axis,
     mission_line,
     mission_summary,
     mission_url,
+    new_link,
     planner_url,
     redirect_page,
     tier_has_pro,
@@ -87,7 +95,9 @@ from .ui import MISSION_ROLE, MissionDelegate, Thumb, colors, stylesheet
 HERE = os.path.dirname(__file__)
 WGS84 = QgsCoordinateReferenceSystem("EPSG:4326")
 LAYER_KEY = "flytopo/camada"
+LINKS_KEY = "flytopo/envios"  # na camada de origem: {id da missão: new_link}
 SEND, MISSIONS = 0, 1
+LOCKED = 2  # a página de quem não tem PRO nem Studio
 
 
 class _ThemeWatcher(QObject):
@@ -147,12 +157,12 @@ class FlyTopoPlugin:
         self.iface = iface
         self.session = Session(TokenStore())
         self.tier = None
-        self.max_ha = STARTER_MAX_HA
         self.dock = None
         self.action = None
         self.items = []  # o que a seleção vira: áreas e corredores prontos para enviar
         self.missions = None  # None = ainda não carregadas
         self.area_ha = {}
+        self.changes = []  # missões cujo desenho mudou no QGIS depois do envio
         self._watched = None
         self.footers = []
 
@@ -277,7 +287,26 @@ class FlyTopoPlugin:
         self.body = QStackedWidget()
         self.body.addWidget(self._send_page())
         self.body.addWidget(self._missions_page())
+        self.body.addWidget(self._locked_page())
         lay.addWidget(self.body, 1)
+        return page
+
+    def _locked_page(self):
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(18, 26, 18, 12)
+        lay.setSpacing(10)
+        self.lbl_why = _label()  # o plano da conta entra no _refresh_account
+        for lbl in (_label(t("O plugin não funciona no seu plano"), "title"), self.lbl_why,
+                    _label(t("Sem o plugin, você pode desenhar a área direto no Planner, pelo site."), "muted")):
+            lbl.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            lay.addWidget(lbl)
+        self.btn_plans = _button(t("Ver os planos"), "main", lambda: webbrowser.open(f"{SITE_URL}/#planos"))
+        lay.addWidget(self.btn_plans)
+        lay.addWidget(_button(t("Abrir o Planner"), "plain", lambda: webbrowser.open(f"{SITE_URL}/planner")))
+        lay.addWidget(_button(t("Já assinei: conferir de novo"), "plain", self._refresh_account))
+        lay.addStretch(1)
+        lay.addWidget(self._footer())
         return page
 
     def _send_page(self):
@@ -317,9 +346,9 @@ class FlyTopoPlugin:
 
         self.lbl_warn = _label("", "warn")
         lay.addWidget(self.lbl_warn)
-        self.chk_holes = QCheckBox(t("Levar os furos como áreas de restrição"))
+        self.chk_holes = QCheckBox(t("Levar os recortes internos como áreas de restrição"))
         self.chk_holes.setChecked(True)
-        self.chk_holes.setToolTip(t("A rota desvia do furo com 10 m de margem, que você muda no Planner."))
+        self.chk_holes.setToolTip(t("Recorte interno é uma parte tirada de dentro da área, como um açude ou uma mata. A rota desvia dele com 10 m de margem, que você muda no Planner."))
         self.chk_holes.toggled.connect(lambda _on: self._update_selection())
         lay.addWidget(self.chk_holes)
 
@@ -354,6 +383,11 @@ class FlyTopoPlugin:
         lay = QVBoxLayout(page)
         lay.setContentsMargins(12, 12, 12, 12)
         lay.setSpacing(6)
+        self.lbl_changes = _label("", "warn")
+        self.btn_update = _button("", "main", self._update_missions)
+        for w in (self.lbl_changes, self.btn_update):
+            w.setVisible(False)
+            lay.addWidget(w)
         self.cmb_folder = QComboBox()
         self.cmb_folder.setAccessibleName(t("Pasta"))
         self.cmb_folder.currentIndexChanged.connect(lambda _i: self._show_missions())
@@ -395,7 +429,7 @@ class FlyTopoPlugin:
         self.lbl_totals = _label("", "label")
         lay.addWidget(self.lbl_totals)
         self.btn_show = _button(t("Mostrar no mapa"), "main", self._show_on_map)
-        self.btn_reload = _button(t("Atualizar"), "plain", self._reload)
+        self.btn_reload = _button(t("Recarregar lista"), "plain", self._reload)
         lay.addWidget(self.btn_show)
         lay.addWidget(self.btn_reload)
         return page
@@ -461,14 +495,14 @@ class FlyTopoPlugin:
                 self._show_login(t("Entre com a sua conta FlyTopo para usar o plugin. O login abre no navegador, como no FlyTopo Studio."))
                 return
             status = self.session.plan_status()
-            self.tier = (status or {}).get("tier") or "starter"
-            limit = (status or {}).get("max_area_ha")
-            self.max_ha = float(limit) if isinstance(limit, (int, float)) and limit > 0 else STARTER_MAX_HA
+            self.tier = account_plan(status)
             email = self.session.user_email() or t("Conta FlyTopo")
             self.lbl_account.setText(email)
             self.lbl_account.setToolTip(email)
             self.lbl_plan.setText(t("Plano {plano}", plano=tier_label(self.tier)))
-            self._fill_folders(self.session.projects())
+            allowed = tier_has_pro(self.tier)
+            if allowed:
+                self._fill_folders(self.session.projects())
         except FlyTopoOffline as e:
             self._show_login(str(e), retry=True)
             return
@@ -476,6 +510,13 @@ class FlyTopoPlugin:
             self._show_login(str(e))
             return
         self.pages.setCurrentIndex(1)
+        self.tabs.setVisible(allowed)
+        if not allowed:  # grátis e Pessoal: nada do plugin fica liberado (decisão do dono, 29/12/2026)
+            self.missions, self.changes = None, []
+            self.lbl_why.setText(t("Sua conta está no plano {plano}. Levar áreas do QGIS ao Planner, salvar e atualizar missões por aqui faz parte dos planos PRO e Studio.",
+                                   plano=tier_label(self.tier)))
+            self.body.setCurrentIndex(LOCKED)
+            return
         self._update_selection()
         self._tab_changed(self.tabs.currentIndex())
 
@@ -509,8 +550,12 @@ class FlyTopoPlugin:
 
     def _tab_changed(self, i):
         self.body.setCurrentIndex(i)
-        if i == MISSIONS and self.missions is None and self.tier:
+        if i != MISSIONS or not self.tier:
+            return
+        if self.missions is None:
             self._reload()
+        else:
+            self._show_changes()
 
     # ── Seleção ──
     def _watch(self, layer):
@@ -519,12 +564,14 @@ class FlyTopoPlugin:
             try:
                 self._watched.selectionChanged.disconnect(self._selection_changed)
                 self._watched.editingStopped.disconnect(self._selection_changed)
+                self._watched.afterCommitChanges.disconnect(self._selection_changed)
             except (RuntimeError, TypeError):
                 pass  # a camada já saiu do projeto
         self._watched = layer
         if layer is not None:
             layer.selectionChanged.connect(self._selection_changed)
             layer.editingStopped.connect(self._selection_changed)
+            layer.afterCommitChanges.connect(self._selection_changed)  # salvou sem sair da edição
 
     def _layer_changed(self, layer):
         self._watch(layer)
@@ -551,6 +598,25 @@ class FlyTopoPlugin:
         if layer:
             layer.selectAll()
 
+    def _shapes(self, feature, is_line, tr):
+        """As partes de uma feição, em WGS 84. ValueError se o desenho não serve."""
+        geom = QgsGeometry(feature.geometry())
+        if geom.isEmpty():
+            raise ValueError(t("a feição está sem desenho"))
+        if not is_line and not geom.isGeosValid():
+            raise ValueError(t("o contorno cruza com ele mesmo. Corrija a geometria."))
+        geom.transform(tr)
+        geom.convertToMultiType()
+        out = []
+        for k, part in enumerate(geom.asMultiPolyline() if is_line else geom.asMultiPolygon(), 1):
+            src = {"fid": feature.id(), "part": k}
+            if is_line:
+                out.append({**src, "line": clean_line([(p.x(), p.y()) for p in part])})
+            else:
+                out.append({**src, "ring": clean_ring([(p.x(), p.y()) for p in part[0]]),
+                            "holes": [[(p.x(), p.y()) for p in hole] for hole in part[1:]]})
+        return out
+
     def _read_selection(self):
         """(itens prontos, motivos do que ficou de fora). Cada parte de uma feição é um item."""
         layer = self.cmb_layer.currentLayer()
@@ -573,28 +639,13 @@ class FlyTopoPlugin:
             raw = f.attribute(field) if has_field else None
             name = "" if raw is None or (isinstance(raw, QVariant) and raw.isNull()) else clean_name(str(raw))
             try:
-                geom = QgsGeometry(f.geometry())
-                if geom.isEmpty():
-                    raise ValueError(t("a feição está sem desenho"))
-                if not is_line and not geom.isGeosValid():
-                    raise ValueError(t("o contorno cruza com ele mesmo. Corrija a geometria."))
-                geom.transform(tr)
-                geom.convertToMultiType()
-                parts = geom.asMultiPolyline() if is_line else geom.asMultiPolygon()
-                ready = []
-                for k, part in enumerate(parts, 1):
-                    label = t("{nome} (parte {n})", nome=name, n=k) if name and len(parts) > 1 else name
-                    if is_line:
-                        line = clean_line([(p.x(), p.y()) for p in part])
-                        size = meter.measureLine([QgsPointXY(x, y) for x, y in line])
-                        ready.append({"name": label, "line": line, "size": size})
-                        continue
-                    ring = clean_ring([(p.x(), p.y()) for p in part[0]])
-                    holes = [[(p.x(), p.y()) for p in hole] for hole in part[1:]]
-                    if self.chk_holes.isChecked():
-                        clean_holes(holes)  # recusa já aqui, e não ao enviar
-                    size = meter.measurePolygon([QgsPointXY(x, y) for x, y in ring]) / 10000
-                    ready.append({"name": label, "ring": ring, "holes": holes, "size": size})
+                ready = self._shapes(f, is_line, tr)
+                for item in ready:
+                    item["name"] = t("{nome} (parte {n})", nome=name, n=item["part"]) if name and len(ready) > 1 else name
+                    pts = [QgsPointXY(x, y) for x, y in item.get("line") or item["ring"]]
+                    item["size"] = meter.measureLine(pts) if is_line else meter.measurePolygon(pts) / 10000
+                    if not is_line and self.chk_holes.isChecked():
+                        clean_holes(item["holes"])  # recusa já aqui, e não ao enviar
                 items += ready
             except QgsCsException:
                 problems.append((name, t("a posição não pôde ser convertida para WGS 84")))
@@ -609,6 +660,8 @@ class FlyTopoPlugin:
     def _update_selection(self):
         if not self.dock:
             return
+        if self.missions is not None and self.tabs.currentIndex() == MISSIONS:
+            self._show_changes()  # terminou uma edição com a aba Missões aberta
         layer = self.cmb_layer.currentLayer()
         notes = []
         try:
@@ -618,14 +671,14 @@ class FlyTopoPlugin:
             notes.append(str(e))
         n = len(self.items)
         is_line = bool(layer) and layer.geometryType() == QgsWkbTypes.GeometryType.LineGeometry
-        pro = tier_has_pro(self.tier)
 
         self.thumb.set_shapes([(i.get("line") or i["ring"], "ring" in i) for i in self.items])
         total = sum(i["size"] for i in self.items)
         if not layer:
             self.lbl_count.setText(t("Abra no QGIS uma camada de polígonos (áreas) ou de linhas (corredores)."))
         elif not n:
-            self.lbl_count.setText(t("Nada selecionado. Selecione uma ou mais feições da camada."))
+            self.lbl_count.setText(t("Nenhuma feição pronta para enviar.") if problems or notes
+                                   else t("Nada selecionado. Selecione uma ou mais feições da camada."))
         elif is_line:
             self.lbl_count.setText(t("1 corredor selecionado") if n == 1 else t("{n} corredores selecionados", n=n))
         else:
@@ -646,11 +699,6 @@ class FlyTopoPlugin:
             name, why = problems[0]
             first = f"{name}: {why}" if name else why
             notes.append(t("Ficou de fora: {n}. {motivo}", n=len(problems), motivo=first))
-        if n and not pro:
-            if is_line:
-                notes.append(t("Corredor é do plano PRO."))
-            elif any(i["size"] > self.max_ha for i in self.items):
-                notes.append(t("Acima de {limite} ha só no PRO: no plano grátis o Planner não aceita esta área.", limite=f"{self.max_ha:g}"))
         self.lbl_warn.setText("\n".join(notes))
         self.lbl_warn.setVisible(bool(notes))
         self.chk_holes.setVisible(any(i.get("holes") for i in self.items))
@@ -662,15 +710,14 @@ class FlyTopoPlugin:
         for w in (self.lbl_field, self.cmb_field):
             w.setVisible(n > 1)
         for w in (self.lbl_folder, self.cmb_save_folder):
-            w.setVisible(n > 0 and pro)
+            w.setVisible(n > 0)
         self.btn_pick.setEnabled(bool(layer))
         self.btn_all.setEnabled(bool(layer))
 
         self.btn_open.setVisible(n <= 1)
-        self.btn_open.setEnabled(n == 1 and (pro or not is_line))
+        self.btn_open.setEnabled(n == 1)
         self.btn_save.setText(t("Salvar {n} missões", n=n) if n > 1 else t("Salvar como missão"))
-        self.btn_save.setEnabled(n > 0 and pro)
-        self.btn_save.setToolTip("" if pro else t("Salvar missões e pastas é do plano PRO."))
+        self.btn_save.setEnabled(n > 0)
         kind = "main" if n > 1 else "plain"
         if self.btn_save.property("ft") != kind:
             self.btn_save.setProperty("ft", kind)
@@ -683,6 +730,7 @@ class FlyTopoPlugin:
             items[0]["name"] = clean_name(self.txt_name.text()) or items[0]["name"]
         if not self.chk_holes.isChecked():
             for i in items:
+                i["left_out"] = bool(i.get("holes"))  # recorte que a pessoa preferiu não levar
                 i["holes"] = []
         return items
 
@@ -696,6 +744,7 @@ class FlyTopoPlugin:
     def _save(self):
         items = self._to_send()
         folder = self.cmb_save_folder.currentData() or ""
+        layer, with_holes = self.cmb_layer.currentLayer(), self.chk_holes.isChecked()
         self.btn_save.setEnabled(False)
 
         def done(saved, error):
@@ -704,6 +753,8 @@ class FlyTopoPlugin:
                 self._msg(str(error), Qgis.MessageLevel.Warning)
                 return
             self.missions = None
+            ids = {m["name"]: m["id"] for m in saved}
+            self._add_links(layer, {ids[i["name"]]: new_link(layer.id(), i, with_holes) for i in items if i["name"] in ids} if self._alive(layer) else {})
             if len(saved) == 1:
                 self._msg(t('Missão "{nome}" salva.', nome=saved[0]["name"]), Qgis.MessageLevel.Success,
                           (t("Abrir no Planner"), lambda: webbrowser.open(mission_url(saved[0]["id"]))))
@@ -714,6 +765,158 @@ class FlyTopoPlugin:
 
         self._bg(lambda: self.session.save_missions(items, folder or None), done)
 
+    # ── Missões ligadas ao desenho do QGIS ──
+    def _alive(self, layer):
+        """A camada continua no projeto? (o pedido ao FlyTopo leva alguns segundos)"""
+        return any(lyr is layer for lyr in QgsProject.instance().mapLayers().values())
+
+    def _links(self, layer):
+        """{id da missão: vínculo} desta camada. Camada duplicada leva a cópia dos vínculos da outra: não valem."""
+        try:
+            data = json.loads(layer.customProperty(LINKS_KEY) or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return {k: v for k, v in data.items() if isinstance(v, dict) and v.get("layer") == layer.id()} if isinstance(data, dict) else {}
+
+    def _add_links(self, layer, links):
+        """Fica na camada e vai junto quando a pessoa salva o projeto do QGIS."""
+        if links and self._alive(layer):
+            layer.setCustomProperty(LINKS_KEY, json.dumps({**self._links(layer), **links}))
+            QgsProject.instance().setDirty(True)
+
+    def _same_place(self, item, mission):
+        """É o mesmo talhão? A parte em comum tem de ser pelo menos metade do maior dos dois. Em alguns formatos o número
+        da feição muda quando se apaga outra, e sem isto a missão receberia o contorno do vizinho ou da fazenda inteira."""
+        def geom(ring, line):
+            if line:
+                return QgsGeometry.fromPolylineXY([QgsPointXY(x, y) for x, y in line]).buffer(0.00008, 4)  # uns 8 m: não pega a estrada paralela
+            return QgsGeometry.fromPolygonXY([[QgsPointXY(x, y) for x, y in ring]]).makeValid()
+
+        new = geom(item.get("ring"), item.get("line"))
+        axis = mission_axis(mission.get("axis")) if item.get("line") else []
+        ring = [] if item.get("line") else mission_area(mission.get("polygon"))
+        if not axis and not ring:
+            return False
+        old = geom(ring, axis)
+        big = max(new.area(), old.area())
+        return big > 0 and new.intersection(old).area() >= 0.5 * big
+
+    def _sizes(self, item, mission):
+        """"de 4,00 ha para 4,50 ha", para a pessoa conferir antes de trocar."""
+        meter = QgsDistanceArea()
+        meter.setSourceCrs(WGS84, QgsProject.instance().transformContext())
+        meter.setEllipsoid("WGS84")
+
+        def size(pts):
+            pts = [QgsPointXY(x, y) for x, y in pts]
+            return f"{fmt_num(meter.measureLine(pts))} m" if item.get("line") else f"{fmt_num(meter.measurePolygon(pts) / 10000, 2)} ha"
+
+        before = mission_axis(mission.get("axis")) if item.get("line") else mission_area(mission.get("polygon"))
+        return t("de {antes} para {depois}", antes=size(before), depois=size(item.get("line") or item["ring"]))
+
+    def _find_changes(self):
+        """(missões a atualizar, quantas não dá, camadas em edição)."""
+        by_id = {m["id"]: m for m in self.missions or []}
+        changes, bad, editing = [], 0, []
+        for layer in QgsProject.instance().mapLayers().values():
+            if not isinstance(layer, QgsVectorLayer) or not layer.isValid():
+                continue
+            links = {k: v for k, v in self._links(layer).items() if k in by_id}
+            if not links:
+                continue
+            if layer.isModified():
+                editing.append(layer.name())
+                continue
+            is_line = layer.geometryType() == QgsWkbTypes.GeometryType.LineGeometry
+            tr = QgsCoordinateTransform(layer.crs(), WGS84, QgsProject.instance())
+            request = QgsFeatureRequest().setFilterFids(list({v["fid"] for v in links.values() if isinstance(v.get("fid"), int)}))
+            features = {f.id(): f for f in layer.getFeatures(request)}
+            for mid, link in links.items():
+                feature, mission = features.get(link.get("fid")), by_id[mid]
+                if feature is None:
+                    continue  # apagada no QGIS: a missão continua como está
+                try:
+                    item = next((i for i in self._shapes(feature, is_line, tr) if i["part"] == link.get("part")), None)
+                    if item is None:
+                        bad += 1
+                        continue
+                    if not link_changed(link, item):
+                        continue
+                    if (mission.get("type") or "area") != ("corridor" if is_line else "area") or not self._same_place(item, mission):
+                        bad += 1
+                        continue
+                except (ValueError, QgsCsException):
+                    bad += 1
+                    continue
+                changes.append({"id": mid, "updated_at": mission["updated_at"], "item": item, "holes": bool(link.get("holes")),
+                                "layer": layer, "name": clean_name(mission.get("name") or "") or t("Missão sem nome"),
+                                "sizes": self._sizes(item, mission), "edited": edited_in_planner(link, mission)})
+        return changes, bad, editing
+
+    def _show_changes(self):
+        if self.missions is None:
+            self.changes, bad, editing = [], 0, []
+        else:
+            self.changes, bad, editing = self._find_changes()
+        n, notes = len(self.changes), []
+        if n:
+            notes.append(t("1 desenho mudou no QGIS depois do envio.") if n == 1 else t("{n} desenhos mudaram no QGIS depois do envio.", n=n))
+        if bad:
+            notes.append(t("Não dá para atualizar: {n}. O desenho está com problema ou mudou demais. Confira a geometria ou salve como missão nova.", n=bad))
+        if editing:
+            notes.append(t("Salve a edição da camada no QGIS para conferir se algo mudou: {nomes}.", nomes=", ".join(editing[:3])))
+        self.lbl_changes.setText("\n".join(notes))
+        self.lbl_changes.setVisible(bool(notes))
+        self.btn_update.setText(t("Atualizar 1 missão") if n == 1 else t("Atualizar {n} missões", n=n))
+        self.btn_update.setVisible(n > 0)
+
+    def _confirm(self, text, button):
+        box = QMessageBox(QMessageBox.Icon.Question, "FlyTopo", text, QMessageBox.StandardButton.Cancel, self.dock)
+        box.setTextFormat(Qt.TextFormat.PlainText)  # nome de missão nunca vira HTML
+        ok = box.addButton(button, QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        return box.clickedButton() is ok
+
+    def _update_missions(self):
+        self._show_changes()  # o desenho pode ter mudado de novo desde o aviso
+        changes = self.changes[:MAX_BATCH]
+        if not changes:
+            return
+
+        def names(cs, sizes=False):
+            txt = ", ".join(f"{c['name']} ({c['sizes']})" if sizes else c["name"] for c in cs[:5])
+            return t("{nomes} e mais {n}", nomes=txt, n=len(cs) - 5) if len(cs) > 5 else txt
+
+        text = [t("Atualizar com o desenho do QGIS: {nomes}.", nomes=names(changes, True)),
+                t("O desenho muda. O drone, a altura e a decolagem continuam. A rota é calculada de novo: abra cada missão no Planner, confira, salve e envie de novo ao drone antes de voar.")]
+        left = [c for c in changes if not c["holes"] and c["item"].get("holes")]
+        if left:
+            text.append(t("Os recortes destas não vão, porque a opção estava desmarcada no envio, e a rota passa por cima deles: {nomes}.", nomes=names(left)))
+        edited = [c for c in changes if c["edited"]]
+        if edited:
+            text.append(t("O desenho destas também foi mudado no Planner, e essa mudança será perdida: {nomes}.", nomes=names(edited)))
+        if not self._confirm("\n\n".join(text), self.btn_update.text()):
+            return
+        self.btn_update.setEnabled(False)
+        self.btn_update.setText(t("Atualizando…"))
+
+        def done(out, error):
+            self.btn_update.setEnabled(True)
+            ids, skipped, stopped = out or ([], [], error)
+            for c in changes:
+                if c["id"] in ids and self._alive(c["layer"]):
+                    self._add_links(c["layer"], {c["id"]: new_link(c["layer"].id(), c["item"], c["holes"])})
+            if ids:
+                self._msg(t("Missões atualizadas: {n}. Abra cada uma no Planner, confira a rota, salve e envie de novo ao drone antes de voar.", n=len(ids)), Qgis.MessageLevel.Success)
+            if skipped:
+                self._msg(t("Mudaram no FlyTopo agora há pouco e ficaram como estavam: {n}. Confira a lista e tente de novo.", n=len(skipped)), Qgis.MessageLevel.Warning)
+            if stopped:
+                self._msg(str(stopped), Qgis.MessageLevel.Warning)
+            self._reload()
+
+        self._bg(lambda: self.session.update_missions(changes), done)
+
     # ── Missões ──
     def _reload(self):
         self.btn_reload.setEnabled(False)
@@ -721,7 +924,7 @@ class FlyTopoPlugin:
 
         def done(out, error):
             self.btn_reload.setEnabled(True)
-            self.btn_reload.setText(t("Atualizar"))
+            self.btn_reload.setText(t("Recarregar lista"))
             if error:
                 self._msg(str(error), Qgis.MessageLevel.Warning)
                 if self.missions is None:
@@ -731,6 +934,7 @@ class FlyTopoPlugin:
             self._fill_folders(folders)
             self._measure()
             self._show_missions()
+            self._show_changes()
             self._refresh_layers()
 
         self._bg(lambda: (self.session.projects(), self.session.missions()), done)
@@ -895,7 +1099,9 @@ class FlyTopoPlugin:
             symbol.symbolLayer(0).setStrokeColor(QColor("#54acfd"))
         else:
             symbol.setColor(QColor("#ffc53d"))
-        QgsProject.instance().addMapLayer(lyr)
+        # No topo da lista: criada junto da camada ativa, ela podia ficar escondida atrás de outra.
+        QgsProject.instance().addMapLayer(lyr, False)
+        QgsProject.instance().layerTreeRoot().insertLayer(0, lyr)
         return lyr
 
     def _fill(self, lyr, rows):

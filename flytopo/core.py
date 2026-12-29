@@ -155,7 +155,7 @@ def clean_holes(holes):
         if len(pts) >= 3:
             out.append(pts)
     if len(out) > MAX_ZONES:
-        raise ValueError(t("a área tem {n} furos; o limite é {limite}", n=len(out), limite=MAX_ZONES))
+        raise ValueError(t("a área tem {n} recortes internos; o limite é {limite}", n=len(out), limite=MAX_ZONES))
     return out
 
 
@@ -202,7 +202,7 @@ def redirect_page(url: str) -> str:
 def mission_row(user_id, item, project_id=None):
     """Linha da tabela missions, no formato que o site grava (config.shapes)."""
     line = item.get("line")
-    zones = [{"id": f"qgis{i}", "kind": "polygon", "coords": h, "margin": ZONE_MARGIN_M, "name": t("Furo {n}", n=i)}
+    zones = [{"id": f"qgis{i}", "kind": "polygon", "coords": h, "margin": ZONE_MARGIN_M, "name": t("Recorte {n}", n=i)}
              for i, h in enumerate(clean_holes(item.get("holes") or []), 1)]
     return {
         "user_id": user_id,
@@ -214,6 +214,71 @@ def mission_row(user_id, item, project_id=None):
         "polygon": None if line else clean_ring(item["ring"]),
         "project_id": project_id or None,
     }
+
+
+def _sign(points):
+    return hashlib.sha256(json.dumps([[round(p[0], 6), round(p[1], 6)] for p in points]).encode("ascii")).hexdigest()[:16]
+
+
+def outline_sign(item):
+    """Marca do contorno (ou do eixo) que foi ao FlyTopo, para saber depois se ele mudou."""
+    return _sign(clean_line(item["line"]) if item.get("line") else clean_ring(item["ring"]))
+
+
+def holes_sign(item):
+    return _sign([p for h in clean_holes(item.get("holes") or []) for p in h + [[0, 0]]])
+
+
+def new_link(layer_id, item, with_holes):
+    """O que a camada guarda de cada missão salva: a feição de origem e as marcas do desenho enviado."""
+    # Sem recorte no envio, a opção não vale como recusa: o recorte desenhado depois tem de ser levado.
+    holes = bool(with_holes) or not (item.get("holes") or item.get("left_out"))
+    return {"layer": layer_id, "fid": item["fid"], "part": item["part"], "holes": holes,
+            "outline": outline_sign(item), "inner": holes_sign(item) if holes else ""}
+
+
+def link_changed(link, item):
+    return outline_sign(item) != link.get("outline") or (bool(link.get("holes")) and holes_sign(item) != link.get("inner"))
+
+
+def edited_in_planner(link, mission):
+    """O contorno ou os recortes salvos no FlyTopo já não são os que o plugin mandou."""
+    if mission.get("type") != "corridor" and link.get("holes"):
+        zones = mission.get("zones") if isinstance(mission.get("zones"), list) else []
+        ours = sorted((z for z in zones if isinstance(z, dict) and re.fullmatch(r"qgis\d+", str(z.get("id")))), key=lambda z: int(z["id"][4:]))
+        try:
+            if _sign([p for z in ours for p in z["coords"] + [[0, 0]]]) != link.get("inner"):
+                return True
+        except (KeyError, TypeError, IndexError):
+            return True  # virou círculo, por exemplo
+    pts = mission_axis(mission.get("axis")) if mission.get("type") == "corridor" else mission_area(mission.get("polygon"))
+    try:
+        return _sign(clean_line(pts) if mission.get("type") == "corridor" else clean_ring(pts)) != link.get("outline")
+    except ValueError:
+        return True
+
+
+def updated_mission(config, item, with_holes):
+    """config e polygon da missão com o desenho novo. Drone, altura e o resto ficam; o resumo (rota, tempo e baterias)
+    sai, porque é do desenho antigo: o Planner recalcula ao abrir."""
+    cfg = {k: v for k, v in (config if isinstance(config, dict) else {}).items() if k != "summary"}
+    shapes = dict(cfg.get("shapes") if isinstance(cfg.get("shapes"), dict) else {})
+    line = item.get("line")
+    if line:
+        shapes["corridor"] = {**(shapes.get("corridor") if isinstance(shapes.get("corridor"), dict) else {}), "coords": clean_line(line)}
+    elif with_holes:
+        zones = [z for z in (shapes.get("zones") if isinstance(shapes.get("zones"), list) else []) if isinstance(z, dict)]
+        old = [z for z in zones if re.fullmatch(r"qgis\d+", str(z.get("id")))]
+        # Os furos trocam; as restrições desenhadas no Planner ficam. Vale a maior margem que os furos já tinham.
+        margin = max([ZONE_MARGIN_M] + [z["margin"] for z in old if isinstance(z.get("margin"), (int, float))])
+        new = [{"id": f"qgis{i}", "kind": "polygon", "coords": h, "margin": margin, "name": t("Recorte {n}", n=i)}
+               for i, h in enumerate(clean_holes(item.get("holes") or []), 1)]
+        shapes["zones"] = new + [z for z in zones if z not in old]
+        if len(shapes["zones"]) > MAX_ZONES:
+            raise ValueError(t("a missão ficaria com {n} áreas de restrição; o limite é {limite}", n=len(shapes["zones"]), limite=MAX_ZONES))
+    cfg["shapes"] = shapes
+    # Corredor: a área que a missão também tiver guardada fica como está.
+    return {"config": cfg} if line else {"config": cfg, "polygon": clean_ring(item["ring"])}
 
 
 def mission_url(mission_id: str, site: str = SITE_URL) -> str:
@@ -345,9 +410,18 @@ def guess_name_field(names):
     return None
 
 
+def account_plan(status) -> str:
+    """O plano da conta: o nível ou "pessoal", que para o servidor não é um nível (o tier segue "starter")."""
+    s = status if isinstance(status, dict) else {}
+    tier = s.get("tier") or "starter"
+    return "pessoal" if tier == "starter" and s.get("plan") == "pessoal" else tier
+
+
 def tier_label(tier: str) -> str:
     if tier == "trial":
         return t("Teste PRO")
+    if tier == "pessoal":
+        return t("Pessoal")
     return {"pro": "PRO", "studio": "Studio", "teams": "Teams"}.get(tier) or t("Starter (grátis)")
 
 

@@ -102,7 +102,7 @@ class Core(unittest.TestCase):
         row = core.mission_row("U", {"name": "A", "ring": ring, "holes": [ring]}, "P")
         self.assertEqual((row["config"]["missionType"], row["project_id"], len(row["polygon"])), ("area", "P", 3))
         zone = row["config"]["shapes"]["zones"][0]
-        self.assertEqual((zone["kind"], zone["margin"], zone["name"]), ("polygon", 10, "Furo 1"))
+        self.assertEqual((zone["kind"], zone["margin"], zone["name"]), ("polygon", 10, "Recorte 1"))
         self.assertRegex(zone["id"], r"^[\w-]{1,40}$")
         row = core.mission_row("U", {"name": "R", "line": ring})
         self.assertEqual((row["config"]["missionType"], row["polygon"], len(row["config"]["shapes"]["corridor"]["coords"])), ("corridor", None, 3))
@@ -224,6 +224,81 @@ class LoginPeloNavegador(unittest.TestCase):
         self.assertEqual(store.v, "RT")
         self.assertEqual(sess.token(), "AT")
         self.assertEqual(sess.email, "a@b.c")
+
+
+class Update(unittest.TestCase):
+    R = [[-51.52, -29.16], [-51.51, -29.16], [-51.51, -29.17], [-51.52, -29.17]]
+    H = [[-51.516, -29.163], [-51.515, -29.163], [-51.515, -29.164], [-51.516, -29.164]]
+
+    def item(self, **k):
+        return {"fid": 3, "part": 1, "ring": self.R, "holes": [], "name": "A", **k}
+
+    def test_link_sees_outline_and_holes(self):
+        link = core.new_link("L", self.item(holes=[self.H]), True)
+        self.assertFalse(core.link_changed(link, self.item(holes=[self.H])))
+        self.assertTrue(core.link_changed(link, self.item()))
+        moved = [[-51.5201, -29.16]] + self.R[1:]
+        self.assertTrue(core.link_changed(link, self.item(ring=moved, holes=[self.H])))
+        # quem mandou sem os furos não é avisado quando só o furo muda
+        self.assertFalse(core.link_changed(core.new_link("L", self.item(holes=[self.H]), False), self.item(holes=[self.H, self.H])))
+        # recorte desenhado depois do envio, com a opção desmarcada, conta: ela não tinha o que recusar
+        self.assertTrue(core.link_changed(core.new_link("L", self.item(), False), self.item(holes=[self.H])))
+
+    def test_edited_in_planner(self):
+        link = core.new_link("L", self.item(), True)
+        sent = core.mission_row("U", self.item(), None)
+        self.assertFalse(core.edited_in_planner(link, {"type": "area", "polygon": sent["polygon"]}))
+        self.assertTrue(core.edited_in_planner(link, {"type": "area", "polygon": [[-51.6, -29.16]] + self.R[1:]}))
+        self.assertTrue(core.edited_in_planner(link, {"type": "area", "polygon": None}))
+        # recorte alargado, apagado ou virado círculo no Planner
+        link = core.new_link("L", self.item(holes=[self.H]), True)
+        sent = core.mission_row("U", self.item(holes=[self.H]), None)
+        zones = sent["config"]["shapes"]["zones"]
+        m = {"type": "area", "polygon": sent["polygon"], "zones": zones + [{"id": "z1", "kind": "circle"}]}
+        self.assertFalse(core.edited_in_planner(link, m))
+        wide = [{**zones[0], "coords": [[-51.517, -29.163]] + self.H[1:]}]
+        for z in (wide, [], [{"id": "qgis1", "kind": "circle", "center": [0, 0]}]):
+            self.assertTrue(core.edited_in_planner(link, {**m, "zones": z}))
+        line = {"fid": 1, "part": 1, "line": self.R[:3]}
+        self.assertFalse(core.edited_in_planner(core.new_link("L", line, False), {"type": "corridor", "axis": self.R[:3]}))
+
+    def test_updated_mission_keeps_the_rest(self):
+        cfg = {"drone": "mini4pro", "targetAGL": 90, "summary": {"v": 1}, "missionType": "area", "shapes": {
+            "facade": {"x": 1}, "zones": [{"id": "qgis1", "margin": 25, "coords": []}, {"id": "z9", "kind": "circle", "margin": 5}]}}
+        out = core.updated_mission(cfg, self.item(holes=[self.H]), True)
+        self.assertNotIn("summary", out["config"])
+        self.assertIn("summary", cfg)
+        self.assertEqual((out["config"]["drone"], out["config"]["targetAGL"], out["config"]["shapes"]["facade"]), ("mini4pro", 90, {"x": 1}))
+        self.assertEqual([(z["id"], z["margin"]) for z in out["config"]["shapes"]["zones"]], [("qgis1", 25), ("z9", 5)])
+        self.assertEqual(out["polygon"], core.clean_ring(self.R))
+        # sem os furos, as restrições ficam como estão
+        self.assertEqual(core.updated_mission(cfg, self.item(), False)["config"]["shapes"]["zones"], cfg["shapes"]["zones"])
+        line = core.updated_mission({"shapes": {"corridor": {"coords": [], "width": 60}}}, {"line": self.R[:2]}, False)
+        self.assertEqual(("polygon" in line, line["config"]["shapes"]["corridor"]), (False, {"coords": core.clean_line(self.R[:2]), "width": 60}))
+
+    def test_update_only_if_untouched(self):
+        calls = []
+
+        def fake(method, url, body=None, token=None, extra=None, timeout=30):
+            calls.append((method, url))
+            if method == "GET":
+                return [{"id": "a", "config": {}}, {"id": "b", "config": {}}]
+            return [{"id": "a"}] if "id=eq.a&" in url else []
+        orig, api._http = api._http, fake
+        self.addCleanup(setattr, api, "_http", orig)
+        s = api.Session.__new__(api.Session)
+        s.require = lambda: "T"
+        ch = [{"id": i, "updated_at": "2026-12-29T10:00:00.5+00:00", "item": self.item(), "holes": True} for i in "abc"]
+        self.assertEqual(s.update_missions(ch), (["a"], ["b", "c"], None))
+        self.assertIn("updated_at=eq.2026-12-29T10%3A00%3A00.5%2B00%3A00", calls[1][1])
+        self.assertEqual([c[0] for c in calls], ["GET", "PATCH", "PATCH"])
+
+    def test_plans(self):
+        self.assertEqual(core.account_plan({"tier": "starter", "plan": "pessoal"}), "pessoal")
+        self.assertEqual(core.account_plan({"tier": "studio", "plan": "pessoal"}), "studio")
+        self.assertEqual(core.account_plan(None), "starter")
+        self.assertFalse(core.tier_has_pro("pessoal"))
+        self.assertEqual(core.tier_label("pessoal"), "Pessoal")
 
 
 if __name__ == "__main__":

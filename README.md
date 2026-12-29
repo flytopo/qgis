@@ -5,8 +5,9 @@ Send areas from QGIS to the [FlyTopo Hub](https://flytopo.com) Planner and bring
 FlyTopo Hub plans drone mapping missions for the DJI Fly Waypoint mode. This plugin connects it to QGIS:
 
 - **Areas:** select a polygon and open it in the Planner, in the browser. Holes become keep-out areas.
-- **Corridors:** select a line to plan a corridor (PRO plan).
-- **Several areas at once:** save up to 200 features as missions, already in a folder (PRO plan).
+- **Corridors:** select a line to plan a corridor.
+- **Several areas at once:** save up to 200 features as missions, already in a folder.
+- **Updates:** changed an area in QGIS after saving the mission? Update it with one click.
 - **Saved missions:** see them in a list and on the map, with the time, distance and batteries of each one.
 
 The panel is available in English, Portuguese and Spanish, following the QGIS language.
@@ -14,7 +15,7 @@ The panel is available in English, Portuguese and Spanish, following the QGIS la
 ## Requirements
 
 - QGIS 3.22 or later, including QGIS 4
-- An internet connection and a FlyTopo account (there is a free plan). You sign in with the browser
+- An internet connection and a FlyTopo account on the PRO or Studio plan (or the PRO trial). You sign in with the browser
 - No external Python packages and no binaries
 
 ## How to use
