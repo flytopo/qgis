@@ -96,7 +96,7 @@ from .core import (
 )
 from .i18n import t
 from .store import TokenStore
-from .ui import MISSION_ROLE, MissionDelegate, Thumb, colors, stylesheet
+from .ui import MISSION_ROLE, MissionDelegate, Thumb, colors, stylesheet, is_dark
 
 HERE = os.path.dirname(__file__)
 WGS84 = QgsCoordinateReferenceSystem("EPSG:4326")
@@ -121,6 +121,11 @@ class _ThemeWatcher(QObject):
             self.apply()
             self.busy = False
         return False
+
+
+def _logo_file():
+    """O símbolo sem fundo: cores fechadas no tema claro, as originais no escuro."""
+    return os.path.join(HERE, "icon_dark.png" if is_dark(QApplication.palette()) else "icon.png")
 
 
 def _label(text="", kind=None, wrap=True):
@@ -173,10 +178,13 @@ class FlyTopoPlugin:
         self._watched = None
         self._linked = []
         self.footers = []
+        self.logos = []
 
     # ── QGIS ──
     def initGui(self):  # noqa: N802
-        self.action = QAction(QIcon(os.path.join(HERE, "icon.png")), "FlyTopo", self.iface.mainWindow())
+        self.action = QAction("FlyTopo", self.iface.mainWindow())
+        self._icon()
+        self._icon_watcher = _ThemeWatcher(self.iface.mainWindow(), self._icon)
         self.action.setCheckable(True)
         self.action.toggled.connect(self._toggle)
         self.iface.addToolBarIcon(self.action)
@@ -190,8 +198,13 @@ class FlyTopoPlugin:
             self.iface.removeDockWidget(self.dock)
             self.dock.deleteLater()
             self.dock = None
+        self.iface.mainWindow().removeEventFilter(self._icon_watcher)
+        self._icon_watcher.deleteLater()
         self.iface.removePluginWebMenu("FlyTopo", self.action)
         self.iface.removeToolBarIcon(self.action)
+
+    def _icon(self):
+        self.action.setIcon(QIcon(_logo_file()))
 
     def _toggle(self, on):
         if on and not self.dock:
@@ -233,6 +246,11 @@ class FlyTopoPlugin:
     def _theme(self):
         theme = QApplication.palette()
         self.root.setStyleSheet(stylesheet(theme))
+        ratio = self.root.devicePixelRatioF()
+        for w, height in self.logos:
+            pix = QPixmap(_logo_file()).scaledToHeight(round(height * ratio), Qt.TransformationMode.SmoothTransformation)
+            pix.setDevicePixelRatio(ratio)
+            w.setPixmap(pix)
         link, how = colors(theme)["link"], t("Como usar")
         for foot in self.footers:
             foot.setText(f'<a style="color:{link}" href="{SITE_URL}/documentacao#plugin-qgis">{how}</a> · '
@@ -240,8 +258,7 @@ class FlyTopoPlugin:
 
     def _logo(self, height):
         w = QLabel()
-        pix = QPixmap(os.path.join(HERE, "icon.png"))
-        w.setPixmap(pix.scaledToHeight(height, Qt.TransformationMode.SmoothTransformation))
+        self.logos.append((w, height))  # a imagem entra no _theme
         return w
 
     def _login_page(self):
@@ -249,7 +266,7 @@ class FlyTopoPlugin:
         lay = QVBoxLayout(page)
         lay.setContentsMargins(18, 26, 18, 18)
         lay.setSpacing(10)
-        lay.addWidget(self._logo(52), 0, Qt.AlignmentFlag.AlignHCenter)
+        lay.addWidget(self._logo(84), 0, Qt.AlignmentFlag.AlignHCenter)
         self.lbl_login = _label()
         self.lbl_login.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         lay.addWidget(self.lbl_login)
@@ -277,7 +294,7 @@ class FlyTopoPlugin:
         head.setObjectName("ftHeader")
         hl = QHBoxLayout(head)
         hl.setContentsMargins(12, 9, 12, 9)
-        hl.addWidget(self._logo(28))
+        hl.addWidget(self._logo(36))
         who = QVBoxLayout()
         who.setSpacing(0)
         self.lbl_account = _label(wrap=False)
