@@ -124,6 +124,14 @@ TEXTS = {
     "Envie uma camada vetorial para o Mapa do FlyTopo Studio neste computador.": (
         "Send a vector layer to the FlyTopo Studio Map on this computer.",
         "Envía una capa vectorial al Mapa de FlyTopo Studio en este ordenador."),
+    "Enviar camadas ao FlyTopo Studio": ("Send layers to FlyTopo Studio", "Enviar capas a FlyTopo Studio"),
+    "Leve pontos, linhas e polígonos do QGIS direto para o Mapa do Studio, neste computador.": (
+        "Take points, lines and polygons from QGIS straight to the Studio Map, on this computer.",
+        "Lleva puntos, líneas y polígonos de QGIS directamente al Mapa de Studio, en este ordenador."),
+    "Faz parte do plano Studio, que tem tudo do PRO e mais o programa para processar as fotos do voo.": (
+        "It is part of the Studio plan, which has everything in PRO plus the program that processes your flight photos.",
+        "Forma parte del plan Studio, que tiene todo lo de PRO y además el programa para procesar las fotos del vuelo."),
+    "Conhecer o Studio": ("See FlyTopo Studio", "Conocer Studio"),
     "Enviar ao Studio": ("Send to Studio", "Enviar a Studio"),
     "O Studio abre e pergunta em qual projeto a camada entra. A camada do QGIS não muda.": (
         "Studio opens and asks which project the layer goes into. The QGIS layer does not change.",

@@ -104,6 +104,7 @@ LAYER_KEY = "flytopo/camada"
 LINKS_KEY = "flytopo/envios"  # na camada de origem: {id da missão: new_link}
 SEND, MISSIONS, STUDIO = 0, 1, 2
 LOCKED = 3  # a página de quem não tem PRO nem Studio
+OFFER = 4  # aba Studio no plano PRO
 
 
 class _ThemeWatcher(QObject):
@@ -295,6 +296,7 @@ class FlyTopoPlugin:
         self.tabs.setExpanding(True)
         self.tabs.addTab(t("Enviar área"))
         self.tabs.addTab(t("Missões"))
+        self.tabs.addTab("Studio")
         self.tabs.currentChanged.connect(self._tab_changed)
         lay.addWidget(self.tabs)
 
@@ -303,6 +305,7 @@ class FlyTopoPlugin:
         self.body.addWidget(self._missions_page())
         self.body.addWidget(self._studio_page())
         self.body.addWidget(self._locked_page())
+        self.body.addWidget(self._offer_page())
         lay.addWidget(self.body, 1)
         return page
 
@@ -520,6 +523,23 @@ class FlyTopoPlugin:
         self._studio_layer = None
         return page
 
+    def _offer_page(self):
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(18, 26, 18, 12)
+        lay.setSpacing(10)
+        for lbl in (_label(t("Enviar camadas ao FlyTopo Studio"), "title"),
+                    _label(t("Leve pontos, linhas e polígonos do QGIS direto para o Mapa do Studio, neste computador.")),
+                    _label(t("Faz parte do plano Studio, que tem tudo do PRO e mais o programa para processar as fotos do voo."), "muted")):
+            lbl.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            lay.addWidget(lbl)
+        self.btn_offer = _button(t("Conhecer o Studio"), "main", lambda: webbrowser.open(f"{SITE_URL}/studio"))
+        lay.addWidget(self.btn_offer)
+        lay.addWidget(_button(t("Já assinei: conferir de novo"), "plain", self._refresh_account))
+        lay.addStretch(1)
+        lay.addWidget(self._footer())
+        return page
+
     def _watch_studio(self):
         if self._studio_layer is not None:
             try:
@@ -606,10 +626,6 @@ class FlyTopoPlugin:
                                    plano=tier_label(self.tier)))
             self.body.setCurrentIndex(LOCKED)
             return
-        if tier_has_studio(self.tier) and self.tabs.count() == STUDIO:
-            self.tabs.addTab("Studio")
-        elif not tier_has_studio(self.tier) and self.tabs.count() > STUDIO:
-            self.tabs.removeTab(STUDIO)
         self._update_selection()
         self._tab_changed(self.tabs.currentIndex())
 
@@ -642,6 +658,9 @@ class FlyTopoPlugin:
         self._refresh_account()
 
     def _tab_changed(self, i):
+        if i == STUDIO and not tier_has_studio(self.tier):
+            self.body.setCurrentIndex(OFFER)  # no PRO, a aba explica o que é e de qual plano faz parte
+            return
         self.body.setCurrentIndex(i)
         if i == STUDIO:
             self._update_studio()

@@ -19,7 +19,7 @@ about[es]=Plugin de FlyTopo Hub (flytopo.com). Requiere una cuenta de FlyTopo en
     Waypoint de DJI Fly. Los huecos se convierten en áreas de restricción. Guarda varias áreas a la vez
     como misiones, ya en una carpeta, y mira las misiones guardadas en una lista y en el mapa, con el tiempo, la
     distancia y las baterías de cada una. En el plan Studio, envía una capa vectorial a FlyTopo Studio en el mismo ordenador (Windows).
-version=1.1.1
+version=1.1.2
 author=FlyTopo
 email=contato@flytopo.com
 homepage=https://flytopo.com/documentacao#plugin-qgis
@@ -29,7 +29,8 @@ tags=drone,dji,waypoint,mapping,photogrammetry,mission
 tags[pt]=drone,dji,waypoint,mapeamento,fotogrametria,missão
 tags[es]=dron,dji,waypoint,mapeo,fotogrametría,misión
 category=Web
-changelog=1.1.1 No update notice when the drawing in FlyTopo is already the same. The notice changes as soon as the layer edits are saved.
+changelog=1.1.2 The Studio tab also appears on the PRO plan and explains which plan it belongs to.
+    1.1.1 No update notice when the drawing in FlyTopo is already the same. The notice changes as soon as the layer edits are saved.
     1.1.0 Send a vector layer from QGIS to the FlyTopo Studio Map on the same computer (Studio plan, Windows).
     1.0.1 Update saved missions when their area or line changes in QGIS. FlyTopo layers are added on top of the layer list.
     The plugin now requires the PRO or Studio plan.
