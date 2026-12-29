@@ -120,6 +120,36 @@ TEXTS = {
         "el área tiene {n} vértices; el límite es {limite}. Simplifica la geometría."),
     "Não foi possível salvar a missão.": ("Could not save the mission.", "No se pudo guardar la misión."),
     # Planos e atualização das missões (1.0.1)
+    # Studio
+    "Envie uma camada vetorial para o Mapa do FlyTopo Studio neste computador.": (
+        "Send a vector layer to the FlyTopo Studio Map on this computer.",
+        "Envía una capa vectorial al Mapa de FlyTopo Studio en este ordenador."),
+    "Enviar ao Studio": ("Send to Studio", "Enviar a Studio"),
+    "O Studio abre e pergunta em qual projeto a camada entra. A camada do QGIS não muda.": (
+        "Studio opens and asks which project the layer goes into. The QGIS layer does not change.",
+        "Studio se abre y pregunta en qué proyecto entra la capa. La capa de QGIS no cambia."),
+    "Abra no QGIS uma camada de pontos, linhas ou polígonos.": (
+        "Open a point, line or polygon layer in QGIS.",
+        "Abre en QGIS una capa de puntos, líneas o polígonos."),
+    "Vai só a feição selecionada.": ("Only the selected feature will be sent.", "Solo se envía el elemento seleccionado."),
+    "Vão só as {n} feições selecionadas.": (
+        "Only the {n} selected features will be sent.", "Solo se envían los {n} elementos seleccionados."),
+    "Esta camada está vazia.": ("This layer is empty.", "Esta capa está vacía."),
+    "Vai a camada inteira. Para enviar uma parte, selecione as feições no mapa.": (
+        "The whole layer will be sent. To send part of it, select the features on the map.",
+        "Se envía la capa completa. Para enviar una parte, selecciona los elementos en el mapa."),
+    "A camada é grande demais para enviar de uma vez. Selecione menos feições.": (
+        "The layer is too large to send at once. Select fewer features.",
+        "La capa es demasiado grande para enviarla de una vez. Selecciona menos elementos."),
+    "Não foi possível gravar a camada para o Studio. Confira o espaço em disco e tente de novo.": (
+        "The layer could not be saved for Studio. Check the disk space and try again.",
+        "No se pudo guardar la capa para Studio. Comprueba el espacio en disco e inténtalo de nuevo."),
+    "Camada enviada. Se o FlyTopo Studio não abrir, atualize o programa e envie de novo.": (
+        "Layer sent. If FlyTopo Studio does not open, update the program and send it again.",
+        "Capa enviada. Si FlyTopo Studio no se abre, actualiza el programa y envíala de nuevo."),
+    "O FlyTopo Studio não abriu. Instale ou atualize o programa neste computador e envie de novo.": (
+        "FlyTopo Studio did not open. Install or update the program on this computer and send the layer again.",
+        "FlyTopo Studio no se abrió. Instala o actualiza el programa en este ordenador y envía la capa de nuevo."),
     "O plugin não funciona no seu plano": (
         "The plugin does not work on your plan",
         "El plugin no funciona en tu plan"),

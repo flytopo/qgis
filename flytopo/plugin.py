@@ -9,6 +9,8 @@
 - Missões: a lista das missões salvas, por pasta. Mostrar no mapa cria duas camadas
   temporárias, áreas e rotas; de novo, ou em Recarregar lista, as mesmas camadas são refeitas.
   Mudou um talhão no QGIS? O painel avisa e atualiza as missões que saíram dele.
+- Studio (só no plano Studio): manda a camada, ou as feições selecionadas, para o Mapa do
+  FlyTopo Studio instalado no mesmo computador. Nada passa pela internet.
 
 A internet fica fora da linha da tela (_bg): o QGIS continua respondendo.
 """
@@ -30,6 +32,7 @@ from qgis.core import (
     QgsFeatureRequest,
     QgsField,
     QgsGeometry,
+    QgsJsonExporter,
     QgsMapLayerProxyModel,
     QgsPointXY,
     QgsProject,
@@ -37,8 +40,8 @@ from qgis.core import (
     QgsWkbTypes,
 )
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox
-from qgis.PyQt.QtCore import QEvent, QEventLoop, QObject, QTimer, QVariant, Qt
-from qgis.PyQt.QtGui import QColor, QIcon, QPixmap
+from qgis.PyQt.QtCore import QEvent, QEventLoop, QObject, QTimer, QUrl, QVariant, Qt
+from qgis.PyQt.QtGui import QColor, QDesktopServices, QIcon, QPixmap
 from qgis.PyQt.QtWidgets import (
     QAction,
     QApplication,
@@ -82,11 +85,14 @@ from .core import (
     new_link,
     planner_url,
     redirect_page,
+    studio_folder,
     tier_has_pro,
+    tier_has_studio,
     tier_label,
     totals,
     totals_text,
     unique_names,
+    write_for_studio,
 )
 from .i18n import t
 from .store import TokenStore
@@ -96,8 +102,8 @@ HERE = os.path.dirname(__file__)
 WGS84 = QgsCoordinateReferenceSystem("EPSG:4326")
 LAYER_KEY = "flytopo/camada"
 LINKS_KEY = "flytopo/envios"  # na camada de origem: {id da missão: new_link}
-SEND, MISSIONS = 0, 1
-LOCKED = 2  # a página de quem não tem PRO nem Studio
+SEND, MISSIONS, STUDIO = 0, 1, 2
+LOCKED = 3  # a página de quem não tem PRO nem Studio
 
 
 class _ThemeWatcher(QObject):
@@ -177,6 +183,7 @@ class FlyTopoPlugin:
     def unload(self):
         if self.dock:
             self._watch(None)
+            self.cmb_studio.setLayer(None)
             self.iface.removeDockWidget(self.dock)
             self.dock.deleteLater()
             self.dock = None
@@ -213,6 +220,7 @@ class FlyTopoPlugin:
         self._later.timeout.connect(self._update_selection)
         self.cmb_layer.layerChanged.connect(self._layer_changed)
         self._layer_changed(self.cmb_layer.currentLayer())
+        self._watch_studio()
         self._refresh_account()
 
     def _theme(self):
@@ -287,6 +295,7 @@ class FlyTopoPlugin:
         self.body = QStackedWidget()
         self.body.addWidget(self._send_page())
         self.body.addWidget(self._missions_page())
+        self.body.addWidget(self._studio_page())
         self.body.addWidget(self._locked_page())
         lay.addWidget(self.body, 1)
         return page
@@ -482,6 +491,80 @@ class FlyTopoPlugin:
         timer.start(150)
 
     # ── Conta ──
+    # ── FlyTopo Studio ──
+    def _studio_page(self):
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(6)
+        lay.addWidget(_label(t("Envie uma camada vetorial para o Mapa do FlyTopo Studio neste computador."), "muted"))
+        lay.addWidget(_label(t("Camada"), "label"))
+        self.cmb_studio = QgsMapLayerComboBox()
+        self.cmb_studio.setFilters(QgsMapLayerProxyModel.Filter.HasGeometry)
+        self.cmb_studio.layerChanged.connect(lambda _l: self._watch_studio())
+        lay.addWidget(self.cmb_studio)
+        self.lbl_studio = _label("", "muted")
+        lay.addWidget(self.lbl_studio)
+        lay.addSpacing(6)
+        self.btn_studio = _button(t("Enviar ao Studio"), "main", self._send_studio)
+        lay.addWidget(self.btn_studio)
+        lay.addWidget(_label(t("O Studio abre e pergunta em qual projeto a camada entra. A camada do QGIS não muda."), "muted"))
+        lay.addStretch(1)
+        lay.addWidget(self._footer())
+        self._studio_layer = None
+        return page
+
+    def _watch_studio(self):
+        if self._studio_layer is not None:
+            try:
+                self._studio_layer.selectionChanged.disconnect(self._update_studio)
+            except (RuntimeError, TypeError):
+                pass  # a camada já saiu do projeto
+        self._studio_layer = self.cmb_studio.currentLayer()
+        if self._studio_layer is not None:
+            self._studio_layer.selectionChanged.connect(self._update_studio)
+        self._update_studio()
+
+    def _update_studio(self, *_args):
+        layer = self.cmb_studio.currentLayer()
+        picked = layer.selectedFeatureCount() if layer else 0
+        total = layer.featureCount() if layer else 0  # -1: o provedor não sabe contar
+        if not layer:
+            text = t("Abra no QGIS uma camada de pontos, linhas ou polígonos.")
+        elif picked:
+            text = t("Vai só a feição selecionada.") if picked == 1 else t("Vão só as {n} feições selecionadas.", n=picked)
+        elif total == 0:
+            text = t("Esta camada está vazia.")
+        else:
+            text = t("Vai a camada inteira. Para enviar uma parte, selecione as feições no mapa.")
+        self.lbl_studio.setText(text)
+        self.btn_studio.setEnabled(bool(layer) and (picked > 0 or total != 0))
+
+    def _send_studio(self):
+        layer = self.cmb_studio.currentLayer()
+        if not layer:
+            return
+        if not layer.crs().isValid():
+            self._msg(t("A camada está sem sistema de coordenadas. Defina o SRC dela no QGIS."), Qgis.MessageLevel.Warning)
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            feats = layer.selectedFeatures() if layer.selectedFeatureCount() else list(layer.getFeatures())
+            exporter = QgsJsonExporter(layer, 9)  # converte para WGS 84, como o GeoJSON pede
+            link = write_for_studio(layer.name(), exporter.exportFeatures(feats), studio_folder())
+        except (ValueError, QgsCsException) as e:
+            self._msg(str(e), Qgis.MessageLevel.Warning)
+            return
+        except OSError:
+            self._msg(t("Não foi possível gravar a camada para o Studio. Confira o espaço em disco e tente de novo."), Qgis.MessageLevel.Warning)
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        if QDesktopServices.openUrl(QUrl(link)):
+            self._msg(t("Camada enviada. Se o FlyTopo Studio não abrir, atualize o programa e envie de novo."))
+        else:
+            self._msg(t("O FlyTopo Studio não abriu. Instale ou atualize o programa neste computador e envie de novo."), Qgis.MessageLevel.Warning)
+
     def _show_login(self, text, retry=False):
         self.tier, self.missions = None, None
         self.lbl_login.setText(text)
@@ -517,6 +600,10 @@ class FlyTopoPlugin:
                                    plano=tier_label(self.tier)))
             self.body.setCurrentIndex(LOCKED)
             return
+        if tier_has_studio(self.tier) and self.tabs.count() == STUDIO:
+            self.tabs.addTab("Studio")
+        elif not tier_has_studio(self.tier) and self.tabs.count() > STUDIO:
+            self.tabs.removeTab(STUDIO)
         self._update_selection()
         self._tab_changed(self.tabs.currentIndex())
 
@@ -550,6 +637,8 @@ class FlyTopoPlugin:
 
     def _tab_changed(self, i):
         self.body.setCurrentIndex(i)
+        if i == STUDIO:
+            self._update_studio()
         if i != MISSIONS or not self.tier:
             return
         if self.missions is None:

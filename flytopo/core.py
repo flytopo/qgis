@@ -7,8 +7,10 @@ import base64
 import hashlib
 import json
 import math
+import os
 import re
 import secrets
+import time
 import unicodedata
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -425,5 +427,39 @@ def tier_label(tier: str) -> str:
     return {"pro": "PRO", "studio": "Studio", "teams": "Teams"}.get(tier) or t("Starter (grátis)")
 
 
+def tier_has_studio(tier: str) -> bool:
+    return tier in ("studio", "teams")
+
+
 def tier_has_pro(tier: str) -> bool:
     return tier in ("trial", "pro", "studio", "teams")
+
+
+# ── Envio de camada ao FlyTopo Studio ──
+# O arquivo fica nesta pasta e o endereço leva só o código dele. O Studio lê o arquivo, pergunta em qual projeto
+# a camada entra e o apaga. O outro lado é desktop/src/main/qgisLink.ts: mudou aqui, mude lá.
+STUDIO_MAX_BYTES = 200 * 1024 * 1024
+STUDIO_KEEP_S = 24 * 3600
+
+
+def studio_folder(home=None) -> str:
+    return os.path.join(home or os.path.expanduser("~"), ".flytopo", "qgis")
+
+
+def write_for_studio(name: str, features: str, folder: str) -> str:
+    """Grava a coleção GeoJSON (texto do QGIS) com o nome da camada e devolve o endereço que abre o Studio."""
+    data = ('{"name": ' + json.dumps(clean_name(name)) + ", " + features.lstrip()[1:]).encode("utf-8")
+    if len(data) > STUDIO_MAX_BYTES:
+        raise ValueError(t("A camada é grande demais para enviar de uma vez. Selecione menos feições."))
+    os.makedirs(folder, exist_ok=True)
+    for old in os.listdir(folder):  # envio que o Studio não chegou a buscar
+        path = os.path.join(folder, old)
+        try:
+            if old.endswith(".geojson") and time.time() - os.path.getmtime(path) > STUDIO_KEEP_S:
+                os.remove(path)
+        except OSError:
+            pass
+    code = secrets.token_hex(16)
+    with open(os.path.join(folder, code + ".geojson"), "wb") as f:
+        f.write(data)
+    return f"flytopo-studio://qgis/{code}"

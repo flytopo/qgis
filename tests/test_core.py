@@ -301,5 +301,27 @@ class Update(unittest.TestCase):
         self.assertEqual(core.tier_label("pessoal"), "Pessoal")
 
 
+class StudioTest(unittest.TestCase):
+    def test_grava_com_nome_e_devolve_o_endereco(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:
+            folder = core.studio_folder(home)
+            self.assertEqual(folder, os.path.join(home, ".flytopo", "qgis"))
+            os.makedirs(folder)
+            old, other = os.path.join(folder, "a.geojson"), os.path.join(folder, "nota.txt")
+            for p in (old, other):
+                open(p, "w").close()
+                os.utime(p, (0, 0))
+            link = core.write_for_studio('Talhões "A"', '{\n "type": "FeatureCollection", "features": []}', folder)
+            self.assertRegex(link, r"^flytopo-studio://qgis/[0-9a-f]{32}$")
+            with open(os.path.join(folder, link.rsplit("/", 1)[1] + ".geojson"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {"name": 'Talhões "A"', "type": "FeatureCollection", "features": []})
+            self.assertFalse(os.path.exists(old))  # envio de ontem
+            self.assertTrue(os.path.exists(other))  # o que não é nosso fica
+
+    def test_so_o_studio_ve_a_aba(self):
+        self.assertEqual([x for x in ("starter", "pessoal", "trial", "pro", "studio", "teams") if core.tier_has_studio(x)], ["studio", "teams"])
+
+
 if __name__ == "__main__":
     unittest.main()

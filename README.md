@@ -9,6 +9,7 @@ FlyTopo Hub plans drone mapping missions for the DJI Fly Waypoint mode. This plu
 - **Several areas at once:** save up to 200 features as missions, already in a folder.
 - **Updates:** changed an area in QGIS after saving the mission? Update it with one click.
 - **Saved missions:** see them in a list and on the map, with the time, distance and batteries of each one.
+- **FlyTopo Studio:** on the Studio plan, send a vector layer to the Map of FlyTopo Studio on the same computer (Windows).
 
 The panel is available in English, Portuguese and Spanish, following the QGIS language.
 
@@ -28,7 +29,8 @@ Full guide: [flytopo.com/documentacao](https://flytopo.com/documentacao#plugin-q
 
 ## Privacy
 
-The plugin only sends what you select, when you click the button. The sign-in token is kept in the QGIS authentication
+The plugin only sends what you choose, when you click the button. A layer sent to FlyTopo Studio does not leave the
+computer: it goes through a file in `.flytopo/qgis`, in your user folder, which Studio deletes after reading it. The sign-in token is kept in the QGIS authentication
 database. The key in `flytopo/config.py` is a public client key, the same one the website serves to every visitor: it
 grants no access without a login.
 
