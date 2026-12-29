@@ -170,6 +170,7 @@ class FlyTopoPlugin:
         self.area_ha = {}
         self.changes = []  # missões cujo desenho mudou no QGIS depois do envio
         self._watched = None
+        self._linked = []
         self.footers = []
 
     # ── QGIS ──
@@ -183,6 +184,7 @@ class FlyTopoPlugin:
     def unload(self):
         if self.dock:
             self._watch(None)
+            self._watch_linked([])
             self.cmb_studio.setLayer(None)
             self.iface.removeDockWidget(self.dock)
             self.dock.deleteLater()
@@ -218,6 +220,10 @@ class FlyTopoPlugin:
         self._later.setSingleShot(True)
         self._later.setInterval(120)
         self._later.timeout.connect(self._update_selection)
+        self._later_changes = QTimer(self.dock)
+        self._later_changes.setSingleShot(True)
+        self._later_changes.setInterval(300)
+        self._later_changes.timeout.connect(self._changes_later)
         self.cmb_layer.layerChanged.connect(self._layer_changed)
         self._layer_changed(self.cmb_layer.currentLayer())
         self._watch_studio()
@@ -749,8 +755,6 @@ class FlyTopoPlugin:
     def _update_selection(self):
         if not self.dock:
             return
-        if self.missions is not None and self.tabs.currentIndex() == MISSIONS:
-            self._show_changes()  # terminou uma edição com a aba Missões aberta
         layer = self.cmb_layer.currentLayer()
         notes = []
         try:
@@ -906,13 +910,14 @@ class FlyTopoPlugin:
     def _find_changes(self):
         """(missões a atualizar, quantas não dá, camadas em edição)."""
         by_id = {m["id"]: m for m in self.missions or []}
-        changes, bad, editing = [], 0, []
+        changes, bad, editing, linked = [], 0, [], []
         for layer in QgsProject.instance().mapLayers().values():
             if not isinstance(layer, QgsVectorLayer) or not layer.isValid():
                 continue
             links = {k: v for k, v in self._links(layer).items() if k in by_id}
             if not links:
                 continue
+            linked.append(layer)
             if layer.isModified():
                 editing.append(layer.name())
                 continue
@@ -931,6 +936,11 @@ class FlyTopoPlugin:
                         continue
                     if not link_changed(link, item):
                         continue
+                    fresh = new_link(layer.id(), item, link.get("holes"))
+                    if not edited_in_planner(fresh, mission):
+                        # O desenho do FlyTopo já é este: o projeto do QGIS foi fechado sem salvar depois da atualização.
+                        self._add_links(layer, {mid: fresh})
+                        continue
                     if (mission.get("type") or "area") != ("corridor" if is_line else "area") or not self._same_place(item, mission):
                         bad += 1
                         continue
@@ -940,11 +950,33 @@ class FlyTopoPlugin:
                 changes.append({"id": mid, "updated_at": mission["updated_at"], "item": item, "holes": bool(link.get("holes")),
                                 "layer": layer, "name": clean_name(mission.get("name") or "") or t("Missão sem nome"),
                                 "sizes": self._sizes(item, mission), "edited": edited_in_planner(link, mission)})
+        self._watch_linked(linked)
         return changes, bad, editing
+
+    def _watch_linked(self, layers):
+        """Ouve as camadas de onde saíram missões: o aviso muda assim que a edição é salva, sem trocar de aba."""
+        for old in self._linked:
+            try:
+                for signal in (old.layerModified, old.editingStopped, old.afterCommitChanges):
+                    signal.disconnect(self._drawing_changed)
+            except (RuntimeError, TypeError):
+                pass  # a camada já saiu do projeto
+        self._linked = layers
+        for layer in layers:
+            for signal in (layer.layerModified, layer.editingStopped, layer.afterCommitChanges):
+                signal.connect(self._drawing_changed)
+
+    def _drawing_changed(self, *_args):
+        self._later_changes.start()
+
+    def _changes_later(self):
+        if self.tier and self.pages.currentIndex() == 1 and self.tabs.currentIndex() == MISSIONS and self.btn_update.isEnabled():
+            self._show_changes()
 
     def _show_changes(self):
         if self.missions is None:
             self.changes, bad, editing = [], 0, []
+            self._watch_linked([])
         else:
             self.changes, bad, editing = self._find_changes()
         n, notes = len(self.changes), []
@@ -997,7 +1029,7 @@ class FlyTopoPlugin:
                 if c["id"] in ids and self._alive(c["layer"]):
                     self._add_links(c["layer"], {c["id"]: new_link(c["layer"].id(), c["item"], c["holes"])})
             if ids:
-                self._msg(t("Missões atualizadas: {n}. Abra cada uma no Planner, confira a rota, salve e envie de novo ao drone antes de voar.", n=len(ids)), Qgis.MessageLevel.Success)
+                self._msg(t("Antes de voar, confira no Planner e envie de novo ao drone. Missões atualizadas: {n}.", n=len(ids)), Qgis.MessageLevel.Success)
             if skipped:
                 self._msg(t("Mudaram no FlyTopo agora há pouco e ficaram como estavam: {n}. Confira a lista e tente de novo.", n=len(skipped)), Qgis.MessageLevel.Warning)
             if stopped:

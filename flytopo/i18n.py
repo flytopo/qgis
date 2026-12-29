@@ -131,16 +131,16 @@ TEXTS = {
     "Abra no QGIS uma camada de pontos, linhas ou polígonos.": (
         "Open a point, line or polygon layer in QGIS.",
         "Abre en QGIS una capa de puntos, líneas o polígonos."),
-    "Vai só a feição selecionada.": ("Only the selected feature will be sent.", "Solo se envía el elemento seleccionado."),
+    "Vai só a feição selecionada.": ("Only the selected feature will be sent.", "Solo se envía la entidad seleccionada."),
     "Vão só as {n} feições selecionadas.": (
-        "Only the {n} selected features will be sent.", "Solo se envían los {n} elementos seleccionados."),
+        "Only the {n} selected features will be sent.", "Solo se envían las {n} entidades seleccionadas."),
     "Esta camada está vazia.": ("This layer is empty.", "Esta capa está vacía."),
     "Vai a camada inteira. Para enviar uma parte, selecione as feições no mapa.": (
         "The whole layer will be sent. To send part of it, select the features on the map.",
-        "Se envía la capa completa. Para enviar una parte, selecciona los elementos en el mapa."),
+        "Se envía la capa completa. Para enviar una parte, selecciona las entidades en el mapa."),
     "A camada é grande demais para enviar de uma vez. Selecione menos feições.": (
         "The layer is too large to send at once. Select fewer features.",
-        "La capa es demasiado grande para enviarla de una vez. Selecciona menos elementos."),
+        "La capa es demasiado grande para enviarla de una vez. Selecciona menos entidades."),
     "Não foi possível gravar a camada para o Studio. Confira o espaço em disco e tente de novo.": (
         "The layer could not be saved for Studio. Check the disk space and try again.",
         "No se pudo guardar la capa para Studio. Comprueba el espacio en disco e inténtalo de nuevo."),
@@ -211,9 +211,9 @@ TEXTS = {
     "Atualizando…": (
         "Updating…",
         "Actualizando…"),
-    "Missões atualizadas: {n}. Abra cada uma no Planner, confira a rota, salve e envie de novo ao drone antes de voar.": (
-        "Missions updated: {n}. Open each one in the Planner, check the route, save it and send it to the drone again before flying.",
-        "Misiones actualizadas: {n}. Abre cada una en el Planner, revisa la ruta, guárdala y envíala de nuevo al dron antes de volar."),
+    "Antes de voar, confira no Planner e envie de novo ao drone. Missões atualizadas: {n}.": (
+        "Before flying, check in the Planner and send to the drone again. Missions updated: {n}.",
+        "Antes de volar, revisa en el Planner y envía de nuevo al dron. Misiones actualizadas: {n}."),
     "Mudaram no FlyTopo agora há pouco e ficaram como estavam: {n}. Confira a lista e tente de novo.": (
         "Just changed in FlyTopo and were left as they were: {n}. Check the list and try again.",
         "Cambiaron en FlyTopo hace un momento y quedaron como estaban: {n}. Revisa la lista e inténtalo de nuevo."),

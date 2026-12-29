@@ -262,6 +262,15 @@ class Update(unittest.TestCase):
         line = {"fid": 1, "part": 1, "line": self.R[:3]}
         self.assertFalse(core.edited_in_planner(core.new_link("L", line, False), {"type": "corridor", "axis": self.R[:3]}))
 
+    def test_old_link_with_the_drawing_already_in_flytopo(self):
+        # o projeto do QGIS foi fechado sem salvar depois da atualização: o vínculo é o antigo e o desenho, o novo
+        old = core.new_link("L", self.item(), True)
+        now = self.item(ring=[[-51.5201, -29.16]] + self.R[1:], holes=[self.H])
+        m = core.updated_mission({}, now, True)
+        saved = {"type": "area", "polygon": m["polygon"], "zones": m["config"]["shapes"]["zones"]}
+        self.assertTrue(core.link_changed(old, now) and core.edited_in_planner(old, saved))
+        self.assertFalse(core.edited_in_planner(core.new_link("L", now, old["holes"]), saved))
+
     def test_updated_mission_keeps_the_rest(self):
         cfg = {"drone": "mini4pro", "targetAGL": 90, "summary": {"v": 1}, "missionType": "area", "shapes": {
             "facade": {"x": 1}, "zones": [{"id": "qgis1", "margin": 25, "coords": []}, {"id": "z9", "kind": "circle", "margin": 5}]}}
